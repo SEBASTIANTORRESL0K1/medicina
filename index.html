@@ -4,112 +4,48 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Simulador Neurocirugía AR</title>
-    
-    <!-- Sobrescribir getUserMedia ANTES de cargar nada -->
-    <script>
-        (function() {
-            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                const originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-                
-                navigator.mediaDevices.getUserMedia = function(constraints) {
-                    console.log('Intercepted getUserMedia with constraints:', constraints);
-                    
-                    // Forzar cámara trasera y alta resolución
-                    const newConstraints = {
-                        video: {
-                            facingMode: { exact: 'environment' },
-                            width: { ideal: 1920, min: 1280 },
-                            height: { ideal: 1080, min: 720 }
-                        },
-                        audio: false
-                    };
-                    
-                    return originalGetUserMedia(newConstraints).catch(function(err) {
-                        console.warn('Exact facingMode failed, trying without exact:', err);
-                        // Si falla con 'exact', intentar sin 'exact'
-                        return originalGetUserMedia({
-                            video: {
-                                facingMode: 'environment',
-                                width: { ideal: 1920 },
-                                height: { ideal: 1080 }
-                            },
-                            audio: false
-                        });
-                    });
-                };
-            }
-        })();
-    </script>
-
-    <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
-    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
-
+    <script type="module" src="https://unpkg.com/@google/model-viewer@3.1.1/dist/model-viewer.min.js"></script>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        html, body { 
+            width: 100vw; 
+            height: 100vh; 
+            overflow: hidden; 
+            background: #000; 
+            position: fixed; 
+            top: 0; 
+            left: 0; 
+        }
 
         #menu-overlay {
-            position: fixed;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            background: rgba(0,0,0,0.95);
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 1000;
-            color: white;
-            font-family: Arial, sans-serif;
-            text-align: center;
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0,0,0,0.95); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 1000; color: white;
+            font-family: Arial, sans-serif; text-align: center;
         }
-        #menu-overlay h1 {
-            font-size: 2rem;
-            margin-bottom: 2rem;
-            max-width: 85%;
-            line-height: 1.4;
-        }
+        #menu-overlay h1 { font-size: 2rem; margin-bottom: 2rem; max-width: 85%; line-height: 1.4; }
         #start-btn {
-            padding: 1rem 3rem;
-            font-size: 1.5rem;
-            background: #2ecc71;
-            border: none;
-            border-radius: 8px;
-            color: white;
-            cursor: pointer;
+            padding: 1rem 3rem; font-size: 1.5rem;
+            background: #2ecc71; border: none; border-radius: 8px;
+            color: white; cursor: pointer;
+        }
+
+        #loading {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0,0,0,0.9); display: none; justify-content: center; align-items: center;
+            z-index: 1001; color: white; font-family: Arial, sans-serif;
         }
 
         #ar-ui {
-            position: fixed;
-            bottom: 30px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: rgba(0,0,0,0.8);
-            color: white;
-            padding: 12px 24px;
-            border-radius: 8px;
-            z-index: 999;
-            display: none;
-            font-family: Arial, sans-serif;
-            text-align: center;
-            max-width: 80%;
+            position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.8); color: white; padding: 12px 24px; border-radius: 8px;
+            z-index: 999; display: none; font-family: Arial, sans-serif; text-align: center;
         }
 
-        a-scene {
-            position: fixed;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            display: none;
-        }
-        a-scene.visible { display: block; }
-
-        /* Arreglar el video de AR.js */
-        #arjs-video, video {
-            width: 100vw !important;
-            height: 100vh !important;
-            object-fit: cover !important;
-            position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
+        model-viewer {
+            width: 100vw;
+            height: 100vh;
+            background-color: transparent;
         }
     </style>
 </head>
@@ -119,48 +55,54 @@
         <button id="start-btn">Comenzar</button>
     </div>
 
-    <div id="ar-ui">Apunta la cámara al marcador Hiro</div>
+    <div id="loading">Iniciando cámara...</div>
+    <div id="ar-ui">Toca para colocar el cerebro</div>
 
-    <a-scene 
-        vr-mode-ui="enabled: false" 
-        renderer="antialias: true; colorManagement: true; sortObjects: true"
-        id="ar-scene">
-        
-        <a-assets>
-            <a-asset-item id="brain-model" src="assets/fullbrain_NIH3D.glb"></a-asset-item>
-        </a-assets>
-
-        <a-marker type="pattern" url="https://raw.githubusercontent.com/AR-js-org/AR.js/master/data/data/patt.hiro">
-            <a-entity id="brain" gltf-model="#brain-model" scale="0.15 0.15 0.15" position="0 0.5 0"></a-entity>
-        </a-marker>
-
-        <a-entity camera></a-entity>
-    </a-scene>
+    <model-viewer
+        id="brain-viewer"
+        src="assets/fullbrain_NIH3D.glb"
+        ar
+        ar-modes="scene-viewer webxr quick-look"
+        camera-controls
+        touch-action="pan-y"
+        style="display:none;"
+        ios-src="assets/fullbrain_NIH3D.glb">
+    </model-viewer>
 
     <script>
         const startBtn = document.getElementById('start-btn');
         const menuOverlay = document.getElementById('menu-overlay');
         const arUI = document.getElementById('ar-ui');
-        const scene = document.getElementById('ar-scene');
-        const marker = document.querySelector('a-marker');
+        const loading = document.getElementById('loading');
+        const modelViewer = document.getElementById('brain-viewer');
 
         startBtn.addEventListener('click', () => {
             menuOverlay.style.display = 'none';
-            scene.classList.add('visible');
-            scene.setAttribute('arjs', 'trackingMethod: best; sourceType: webcam; debugUIEnabled: false;');
+            loading.style.display = 'flex';
+            modelViewer.style.display = 'block';
+        });
+
+        modelViewer.addEventListener('load', () => {
+            loading.style.display = 'none';
             arUI.style.display = 'block';
         });
 
-        if (marker) {
-            marker.addEventListener('markerFound', () => {
-                arUI.innerText = '¡Cerebro detectado!';
+        modelViewer.addEventListener('ar-status', (event) => {
+            if (event.detail.status === 'session-started') {
+                arUI.innerText = '¡Cerebro en RA!';
                 setTimeout(() => { arUI.style.display = 'none'; }, 2500);
-            });
-            marker.addEventListener('markerLost', () => {
-                arUI.innerText = 'Marcador perdido. Apunta de nuevo al marcador Hiro.';
+            } else if (event.detail.status === 'session-ended') {
+                arUI.innerText = 'Sesión AR terminada';
                 arUI.style.display = 'block';
-            });
-        }
+            }
+        });
+
+        modelViewer.addEventListener('ar-error', (error) => {
+            console.error('AR Error:', error);
+            loading.style.display = 'none';
+            arUI.innerText = 'Error al iniciar AR. Verifica que tu dispositivo sea compatible.';
+            arUI.style.display = 'block';
+        });
     </script>
 </body>
 </html>
